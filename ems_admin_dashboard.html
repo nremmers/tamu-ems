@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>EMS Drug Tracker — Admin Dashboard</title>
+  <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --maroon:#500000; --navy:#2F3E51; --gray:#707070;
+      --tan:#D6D3C4; --lblue:#AEB7CF;
+      --red-bg:#FFC7CE; --red-ft:#9C0006;
+      --org-bg:#FFCC99; --org-ft:#9C5700;
+      --yel-bg:#FFEB9C; --yel-ft:#9C6500;
+      --grn-bg:#C6EFCE; --grn-ft:#276221;
+    }
+    * { box-sizing: border-box; margin:0; padding:0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           background:#f0f0f0; color:#222; }
+    header { background:var(--maroon); color:white; padding:20px 32px;
+             display:flex; justify-content:space-between; align-items:center; }
+    header h1 { font-size:20px; font-weight:700; letter-spacing:.5px; }
+    header p  { font-size:13px; opacity:.75; margin-top:3px; }
+    .auth-bar { display:flex; align-items:center; gap:12px; }
+    .auth-name { font-size:13px; opacity:.85; }
+    .btn-auth { padding:8px 18px; background:white; color:var(--maroon);
+                border:none; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; }
+    .config-banner { background:#fff3cd; border-bottom:2px solid #ffc107;
+                     padding:12px 32px; font-size:13px; color:#856404; display:none; }
+    main { max-width:1200px; margin:0 auto; padding:24px 24px 48px; }
+    .controls { display:flex; gap:12px; align-items:center; margin-bottom:24px; flex-wrap:wrap; }
+    .controls label { font-size:13px; font-weight:600; color:var(--gray); }
+    .controls input[type=month] { padding:8px 12px; border:1.5px solid #ddd; border-radius:8px; font-size:14px; }
+    .btn-load { padding:9px 20px; background:var(--maroon); color:white;
+                border:none; border-radius:8px; font-weight:700; font-size:14px; cursor:pointer; }
+    .btn-load:disabled { opacity:.5; cursor:default; }
+    .last-refresh { font-size:12px; color:var(--gray); }
+
+    /* Unit cards */
+    .units-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(340px, 1fr)); gap:20px; margin-bottom:28px; }
+    .unit-card { background:white; border-radius:14px; overflow:hidden;
+                 box-shadow:0 2px 8px rgba(0,0,0,.08); }
+    .unit-card-hdr { padding:14px 18px; color:white; }
+    .unit-card-hdr.maroon { background:var(--maroon); }
+    .unit-card-hdr.navy   { background:var(--navy); }
+    .unit-card-hdr h3 { font-size:16px; font-weight:700; }
+    .unit-card-hdr p  { font-size:12px; opacity:.8; margin-top:3px; }
+    .unit-stat-row { display:grid; grid-template-columns:repeat(4,1fr); }
+    .unit-stat { padding:14px 8px; text-align:center; border-right:1px solid #f0f0f0; }
+    .unit-stat:last-child { border-right:none; }
+    .unit-stat .num { font-size:26px; font-weight:700; }
+    .unit-stat .lbl { font-size:10px; color:var(--gray); text-transform:uppercase; margin-top:2px; }
+    .unit-stat.s-exp  { background:var(--red-bg); } .unit-stat.s-exp  .num { color:var(--red-ft); }
+    .unit-stat.s-30   { background:var(--org-bg); } .unit-stat.s-30   .num { color:var(--org-ft); }
+    .unit-stat.s-90   { background:var(--yel-bg); } .unit-stat.s-90   .num { color:var(--yel-ft); }
+    .unit-stat.s-ok   { background:var(--grn-bg); } .unit-stat.s-ok   .num { color:var(--grn-ft); }
+    .unit-meta { padding:12px 18px; border-top:1px solid #f0f0f0; font-size:12px; color:var(--gray); }
+    .unit-meta span { margin-right:16px; }
+    .unit-meta .no-data { color:#bbb; font-style:italic; }
+    .btn-detail { margin:0 18px 14px; padding:8px 14px; background:#f5f5f5; color:var(--navy);
+                  border:1px solid #ddd; border-radius:8px; font-size:13px; font-weight:600; cursor:pointer; }
+
+    /* Alerts table */
+    .section-hdr { font-size:15px; font-weight:700; color:var(--maroon);
+                   margin-bottom:12px; padding-bottom:8px; border-bottom:2px solid var(--maroon); }
+    table { width:100%; border-collapse:collapse; background:white;
+            border-radius:12px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,.08); }
+    th { background:var(--navy); color:white; padding:11px 14px; font-size:12px;
+         text-align:left; letter-spacing:.4px; }
+    td { padding:10px 14px; font-size:13px; border-bottom:1px solid #f5f5f5; }
+    tr:last-child td { border-bottom:none; }
+    tr:hover td { background:#fafafa; }
+    .badge { display:inline-block; padding:3px 9px; border-radius:6px; font-size:11px; font-weight:700; }
+    .badge-EXPIRED { background:var(--red-bg); color:var(--red-ft); }
+    .badge-le30d   { background:var(--org-bg); color:var(--org-ft); }
+    .badge-le90d   { background:var(--yel-bg); color:var(--yel-ft); }
+    .badge-OK      { background:var(--grn-bg); color:var(--grn-ft); }
+    .unit-pill { display:inline-block; padding:2px 8px; border-radius:12px;
+                 font-size:11px; font-weight:700; color:white; }
+    .pill-7139 { background:var(--maroon); } .pill-7124 { background:var(--navy); }
+    .pill-7085 { background:var(--navy); }
+    .empty-state { text-align:center; padding:48px; color:var(--gray); }
+    .empty-state h3 { font-size:18px; margin-bottom:8px; }
+    .empty-state p  { font-size:14px; }
+    .loading { text-align:center; padding:40px; color:var(--gray); font-size:15px; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>EMS Drug Expiration — Admin Dashboard</h1>
+    <p id="hdr-subtitle">Sign in to load submission data</p>
+  </div>
+  <div class="auth-bar">
+    <span class="auth-name" id="auth-name"></span>
+    <button class="btn-auth" id="btn-auth" onclick="toggleAuth()">Sign In</button>
+  </div>
+</header>
+
+<div class="config-banner" id="config-banner">
+  ⚠️ OneDrive not configured — update CONFIG at the top of this file with the Azure App Client ID and Tenant ID.
+</div>
+
+<main>
+  <div class="controls">
+    <label>Report Month:</label>
+    <input type="month" id="sel-month">
+    <button class="btn-load" id="btn-load" onclick="loadData()" disabled>Load Data</button>
+    <span class="last-refresh" id="last-refresh"></span>
+  </div>
+
+  <!-- Unit summary cards -->
+  <div class="units-grid" id="units-grid">
+    <div class="empty-state" style="grid-column:1/-1">
+      <h3>No data loaded</h3>
+      <p>Sign in and click Load Data to view the latest submissions.</p>
+    </div>
+  </div>
+
+  <!-- Alerts table -->
+  <div id="alerts-section" style="display:none">
+    <div class="section-hdr">Items Needing Attention (Expired or ≤ 30 Days)</div>
+    <table id="alerts-table">
+      <thead><tr>
+        <th>Unit</th><th>Location</th><th>Item Name</th>
+        <th>Exp Date</th><th>Days Left</th><th>Status</th>
+      </tr></thead>
+      <tbody id="alerts-body"></tbody>
+    </table>
+  </div>
+</main>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONFIG — must match ems_crew_app.html
+// ═══════════════════════════════════════════════════════════════
+const CONFIG = {
+  clientId:      "YOUR_CLIENT_ID_HERE",
+  tenantId:      "YOUR_TENANT_ID_HERE",
+  oneDriveFolder:"EMS Drug Checks",
+};
+const UNITS = ["7139","7124","7085"];
+const CONFIGURED = CONFIG.clientId !== "YOUR_CLIENT_ID_HERE";
+
+// ═══════════════════════════════════════════════════════════════
+// DATE UTILS (same logic as crew app)
+// ═══════════════════════════════════════════════════════════════
+function parseDate(s) {
+  if (!s) return null; s = String(s).trim();
+  if (s.length===5&&s[2]==="/") { const m=+s.slice(0,2),y=2000+ +s.slice(3); return new Date(y,m,0); }
+  if (s.length===7&&s[2]==="/") { const m=+s.slice(0,2),y=+s.slice(3); return new Date(y,m,0); }
+  if (s.length===8&&s[2]==="/"&&s[5]==="/") return new Date(2000+ +s.slice(6),+s.slice(0,2)-1,+s.slice(3,5));
+  if (s.length===10&&s[2]==="/"&&s[5]==="/") return new Date(+s.slice(6),+s.slice(0,2)-1,+s.slice(3,5));
+  // Try native date parse as fallback
+  const d = new Date(s); return isNaN(d) ? null : d;
+}
+function daysLeft(s) {
+  const d = parseDate(s); if (!d||isNaN(d)) return null;
+  const t = new Date(); t.setHours(0,0,0,0);
+  return Math.ceil((d-t)/86400000);
+}
+function status(s) {
+  const d=daysLeft(s); if(d===null) return null;
+  if(d<0) return "EXPIRED"; if(d<=30) return "≤30d"; if(d<=90) return "≤90d"; return "OK";
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MSAL AUTH
+// ═══════════════════════════════════════════════════════════════
+let msalInstance = null;
+let account = null;
+
+function initMsal() {
+  if (!CONFIGURED) { document.getElementById("config-banner").style.display="block"; return; }
+  msalInstance = new msal.PublicClientApplication({
+    auth:{ clientId:CONFIG.clientId, authority:`https://login.microsoftonline.com/${CONFIG.tenantId}`,
+           redirectUri:window.location.href.split("?")[0] },
+    cache:{ cacheLocation:"localStorage" }
+  });
+  const accounts = msalInstance.getAllAccounts();
+  if (accounts.length) { account=accounts[0]; onSignedIn(); }
+}
+
+async function toggleAuth() {
+  if (account) { signOut(); return; }
+  try {
+    const res = await msalInstance.loginPopup({ scopes:["Files.Read","User.Read"] });
+    account = res.account; onSignedIn();
+  } catch(e) { console.error(e); }
+}
+
+function signOut() {
+  msalInstance.logout(); account=null;
+  document.getElementById("auth-name").textContent = "";
+  document.getElementById("btn-auth").textContent = "Sign In";
+  document.getElementById("btn-load").disabled = true;
+  document.getElementById("hdr-subtitle").textContent = "Sign in to load submission data";
+}
+
+function onSignedIn() {
+  document.getElementById("auth-name").textContent = account.username;
+  document.getElementById("btn-auth").textContent = "Sign Out";
+  document.getElementById("btn-load").disabled = false;
+  document.getElementById("hdr-subtitle").textContent = `Signed in as ${account.name||account.username}`;
+  // Default month to current
+  if (!document.getElementById("sel-month").value) {
+    document.getElementById("sel-month").value = new Date().toISOString().slice(0,7);
+  }
+}
+
+async function getToken() {
+  const req = { scopes:["Files.Read"], account };
+  try { return (await msalInstance.acquireTokenSilent(req)).accessToken; }
+  catch { return (await msalInstance.acquireTokenPopup(req)).accessToken; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA LOADING
+// ═══════════════════════════════════════════════════════════════
+async function loadData() {
+  if (!account) return;
+  const month = document.getElementById("sel-month").value;
+  if (!month) { alert("Please select a month"); return; }
+
+  document.getElementById("units-grid").innerHTML = '<div class="loading">Loading submissions…</div>';
+  document.getElementById("alerts-section").style.display = "none";
+
+  const token = await getToken();
+  const results = {};
+
+  for (const unit of UNITS) {
+    results[unit] = await loadLatestForUnit(token, unit, month);
+  }
+
+  renderDashboard(results, month);
+  document.getElementById("last-refresh").textContent = `Last loaded: ${new Date().toLocaleTimeString()}`;
+}
+
+async function loadLatestForUnit(token, unit, month) {
+  const folder = `${CONFIG.oneDriveFolder}/${month}`;
+  // List files in folder matching this unit
+  try {
+    const listRes = await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${folder}:/children?$filter=startswith(name,'${unit}_')&$orderby=lastModifiedDateTime desc&$top=1`,
+      { headers:{ Authorization:`Bearer ${token}` } }
+    );
+    if (!listRes.ok) return null;
+    const list = await listRes.json();
+    if (!list.value || !list.value.length) return null;
+
+    const file = list.value[0];
+    // Download file
+    const dlRes = await fetch(file["@microsoft.graph.downloadUrl"]);
+    if (!dlRes.ok) return null;
+    const buf = await dlRes.arrayBuffer();
+    const wb = XLSX.read(buf, {type:"array"});
+
+    // Read Check Info sheet
+    const infoSheet = wb.Sheets["Check Info"];
+    const infoData = XLSX.utils.sheet_to_json(infoSheet, {header:1});
+    const info = {};
+    infoData.slice(2).forEach(row => { if(row[0]) info[row[0]] = row[1]; });
+
+    // Read Inventory sheet
+    const invSheet = wb.Sheets["Inventory"];
+    const invData = XLSX.utils.sheet_to_json(invSheet, {header:1});
+    const headers = invData[0];
+    const rows = invData.slice(1).map(r => {
+      const obj = {};
+      headers.forEach((h,i) => obj[h] = r[i]);
+      return obj;
+    });
+
+    return { unit, filename:file.name, modified:file.lastModifiedDateTime, info, rows };
+  } catch(e) { console.error(`Error loading ${unit}:`, e); return null; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDERING
+// ═══════════════════════════════════════════════════════════════
+function renderDashboard(results, month) {
+  const grid = document.getElementById("units-grid");
+  const unitDefs = [
+    { id:"7139", label:"AMBULANCE 7139 – PRIMARY FRONTLINE UNIT", cls:"maroon" },
+    { id:"7124", label:"AMBULANCE 7124 – BACKUP UNIT",            cls:"navy"   },
+    { id:"7085", label:"AMBULANCE 7085 – BACKUP UNIT",            cls:"navy"   },
+  ];
+
+  grid.innerHTML = "";
+  const allAlerts = [];
+
+  unitDefs.forEach(def => {
+    const data = results[def.id];
+    let exp=0,w30=0,w90=0,ok=0,meta="";
+
+    if (data && data.rows) {
+      data.rows.forEach(row => {
+        const s = status(row["Expiration Date"]);
+        if (s==="EXPIRED") { exp++; allAlerts.push({unit:def.id, row, s}); }
+        else if (s==="≤30d") { w30++; allAlerts.push({unit:def.id, row, s}); }
+        else if (s==="≤90d") w90++;
+        else if (s==="OK") ok++;
+      });
+      const d = new Date(data.modified);
+      meta = `<span>Submitted: ${d.toLocaleDateString()} ${d.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>
+              <span>By: ${data.info["Checked By"]||"—"}</span>
+              <span>Partner: ${data.info["Partner"]||"—"}</span>`;
+    }
+
+    const card = document.createElement("div");
+    card.className = "unit-card";
+    card.innerHTML = `
+      <div class="unit-card-hdr ${def.cls}">
+        <h3>${def.label}</h3>
+        <p>Unit ${def.id} · ${month}</p>
+      </div>
+      <div class="unit-stat-row">
+        <div class="unit-stat s-exp"><div class="num">${exp}</div><div class="lbl">Expired</div></div>
+        <div class="unit-stat s-30"> <div class="num">${w30}</div><div class="lbl">≤30 Days</div></div>
+        <div class="unit-stat s-90"> <div class="num">${w90}</div><div class="lbl">≤90 Days</div></div>
+        <div class="unit-stat s-ok"> <div class="num">${ok}</div><div class="lbl">OK</div></div>
+      </div>
+      <div class="unit-meta">
+        ${data ? meta : '<span class="no-data">No submission found for this month</span>'}
+      </div>`;
+    grid.appendChild(card);
+  });
+
+  // Alerts table
+  if (allAlerts.length) {
+    document.getElementById("alerts-section").style.display = "block";
+    document.getElementById("alerts-body").innerHTML = allAlerts.map(a => {
+      const days = daysLeft(a.row["Expiration Date"]);
+      const dStr = days===null ? "—" : days<0 ? `${Math.abs(days)}d ago` : `${days}d`;
+      const badgeCls = a.s.replace("≤","le").replace("d","");
+      return `<tr>
+        <td><span class="unit-pill pill-${a.unit}">${a.unit}</span></td>
+        <td>${a.row["Location"]||"—"}</td>
+        <td>${a.row["Item Name"]||"—"}</td>
+        <td style="font-family:monospace">${a.row["Expiration Date"]||"—"}</td>
+        <td>${dStr}</td>
+        <td><span class="badge badge-${badgeCls}">${a.s}</span></td>
+      </tr>`;
+    }).join("");
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+initMsal();
+document.getElementById("sel-month").value = new Date().toISOString().slice(0,7);
+</script>
+</body>
+</html>

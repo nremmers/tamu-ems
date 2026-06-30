@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="EMS Drug Check">
+  <title>EMS Drug Expiration Tracker</title>
+  <link rel="manifest" href="manifest.json">
+  <script src="https://alcdn.msauth.net/browser/2.38.0/js/msal-browser.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --maroon: #500000;
+      --navy:   #2F3E51;
+      --gray:   #707070;
+      --tan:    #D6D3C4;
+      --lblue:  #AEB7CF;
+      --narc:   #C00000;
+      --narc-bg:#FFF2CC;
+      --red-bg: #FFC7CE; --red-ft: #9C0006;
+      --org-bg: #FFCC99; --org-ft: #9C5700;
+      --yel-bg: #FFEB9C; --yel-ft: #9C6500;
+      --grn-bg: #C6EFCE; --grn-ft: #276221;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+           background: #f0f0f0; color: #222; font-size: 15px; }
+
+    /* ── Screens ── */
+    .screen { display: none; min-height: 100vh; }
+    .screen.active { display: block; }
+
+    /* ── Setup Screen ── */
+    #screen-setup { background: var(--maroon); }
+    .setup-logo { text-align: center; padding: 40px 20px 20px; color: white; }
+    .setup-logo h1 { font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+    .setup-logo p  { font-size: 13px; opacity: .8; margin-top: 4px; }
+    .setup-card { background: white; border-radius: 16px 16px 0 0; margin-top: 20px;
+                  padding: 28px 24px 40px; min-height: calc(100vh - 130px); }
+    .setup-card h2 { font-size: 18px; color: var(--maroon); margin-bottom: 20px; }
+    .field { margin-bottom: 18px; }
+    .field label { display: block; font-size: 12px; font-weight: 600;
+                   color: var(--gray); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 6px; }
+    .field input, .field select {
+      width: 100%; padding: 13px 14px; border: 1.5px solid #ddd; border-radius: 10px;
+      font-size: 16px; color: #222; background: white; appearance: none; -webkit-appearance: none; }
+    .field input:focus, .field select:focus { outline: none; border-color: var(--maroon); }
+    .field select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23666' stroke-width='1.5' fill='none'/%3E%3C/svg%3E");
+                    background-repeat: no-repeat; background-position: right 14px center; padding-right: 36px; }
+    .btn-primary { width: 100%; padding: 16px; background: var(--maroon); color: white;
+                   border: none; border-radius: 12px; font-size: 17px; font-weight: 700;
+                   cursor: pointer; margin-top: 8px; letter-spacing: .5px; }
+    .btn-primary:active { opacity: .85; }
+    .btn-secondary { padding: 10px 18px; background: white; color: var(--maroon);
+                     border: 1.5px solid var(--maroon); border-radius: 10px;
+                     font-size: 14px; font-weight: 600; cursor: pointer; }
+
+    /* ── Checklist Screen ── */
+    #screen-checklist { background: #f0f0f0; padding-bottom: 90px; }
+    .checklist-header { position: sticky; top: 0; z-index: 100;
+                        background: var(--maroon); color: white; padding: 12px 16px; }
+    .checklist-header-top { display: flex; justify-content: space-between; align-items: center; }
+    .checklist-header-top h2 { font-size: 16px; font-weight: 700; }
+    .header-btns { display: flex; gap: 8px; }
+    .btn-header { padding: 8px 14px; background: rgba(255,255,255,.2); color: white;
+                  border: 1px solid rgba(255,255,255,.4); border-radius: 8px;
+                  font-size: 13px; font-weight: 600; cursor: pointer; }
+    .progress-bar-wrap { margin-top: 8px; background: rgba(255,255,255,.25); border-radius: 4px; height: 5px; }
+    .progress-bar { background: white; height: 5px; border-radius: 4px; transition: width .3s; }
+    .progress-text { font-size: 11px; opacity: .85; margin-top: 4px; }
+
+    /* Section headers */
+    .sec-header { padding: 10px 16px; font-size: 12px; font-weight: 700;
+                  letter-spacing: .8px; color: white; margin-top: 10px; }
+    .sec-header.maroon { background: var(--maroon); }
+    .sec-header.navy   { background: var(--navy); }
+    .sec-header.narc   { background: var(--narc); }
+
+    /* Item rows */
+    .item-row { background: white; border-bottom: 1px solid #eee;
+                padding: 10px 14px; display: grid;
+                grid-template-columns: 32px 1fr auto;
+                gap: 8px; align-items: start; }
+    .item-row.narc-bg { background: var(--narc-bg); }
+    .item-row.continuation { background: #fafafa; }
+    .item-check { width: 26px; height: 26px; border: 2px solid #ccc; border-radius: 6px;
+                  cursor: pointer; display: flex; align-items: center; justify-content: center;
+                  flex-shrink: 0; margin-top: 2px; }
+    .item-check.checked { background: var(--grn-ft); border-color: var(--grn-ft); }
+    .item-check.checked::after { content: "✓"; color: white; font-size: 15px; font-weight: 700; }
+    .item-info { min-width: 0; }
+    .item-name { font-size: 14px; font-weight: 600; color: #111; line-height: 1.3; }
+    .item-name.cont { font-size: 12px; color: var(--gray); font-weight: 400; font-style: italic; }
+    .item-loc  { font-size: 11px; color: var(--gray); margin-top: 1px; }
+    .item-inputs { display: flex; gap: 8px; margin-top: 6px; align-items: center; flex-wrap: wrap; }
+    .inp-date { width: 110px; padding: 8px 10px; border: 1.5px solid #ddd; border-radius: 8px;
+                font-size: 14px; font-family: "Courier New", monospace; }
+    .inp-qty  { width: 54px; padding: 8px 8px; border: 1.5px solid #ddd; border-radius: 8px;
+                font-size: 14px; text-align: center; }
+    .inp-notes { width: 100%; padding: 6px 10px; border: 1.5px solid #ddd; border-radius: 8px;
+                 font-size: 13px; color: #555; }
+    .inp-date:focus, .inp-qty:focus, .inp-notes:focus { outline: none; border-color: var(--navy); }
+    .item-status-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+    .days-left { font-size: 12px; color: var(--gray); text-align: right; min-width: 52px; }
+    .status-badge { font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 6px;
+                    text-align: center; white-space: nowrap; }
+    .status-EXPIRED  { background: var(--red-bg); color: var(--red-ft); }
+    .status-le30d    { background: var(--org-bg); color: var(--org-ft); }
+    .status-le90d    { background: var(--yel-bg); color: var(--yel-ft); }
+    .status-OK       { background: var(--grn-bg); color: var(--grn-ft); }
+    .status-empty    { background: #eee; color: #999; }
+
+    /* Additional items */
+    .add-item-btn { display: block; margin: 12px 16px; padding: 12px;
+                    background: white; color: var(--navy); border: 1.5px dashed var(--navy);
+                    border-radius: 10px; font-size: 14px; font-weight: 600;
+                    text-align: center; cursor: pointer; width: calc(100% - 32px); }
+    .add-item-card { background: white; margin: 8px 16px; padding: 14px;
+                     border-radius: 10px; border: 1px solid #ddd; }
+    .add-item-card .field { margin-bottom: 10px; }
+    .add-item-card .field:last-child { margin-bottom: 0; }
+    .remove-btn { float: right; background: none; border: none; color: var(--red-ft);
+                  font-size: 20px; cursor: pointer; line-height: 1; }
+
+    /* Fixed bottom bar */
+    .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 200;
+                  background: white; border-top: 1px solid #ddd;
+                  padding: 12px 16px; padding-bottom: calc(12px + env(safe-area-inset-bottom));
+                  display: flex; gap: 10px; }
+    .btn-submit { flex: 1; padding: 14px; background: var(--maroon); color: white;
+                  border: none; border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .btn-save   { padding: 14px 20px; background: #f0f0f0; color: #333;
+                  border: none; border-radius: 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+
+    /* ── Submit Screen ── */
+    #screen-submit { background: #f0f0f0; padding-bottom: 100px; }
+    .submit-header { background: var(--maroon); color: white; padding: 20px 16px 16px; }
+    .submit-header h2 { font-size: 20px; font-weight: 700; }
+    .submit-header p  { font-size: 13px; opacity: .8; margin-top: 3px; }
+    .submit-section { background: white; margin: 12px 16px; border-radius: 12px; overflow: hidden; }
+    .submit-section-hdr { background: var(--navy); color: white; padding: 10px 16px;
+                          font-size: 13px; font-weight: 700; letter-spacing: .5px; }
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #eee; }
+    .stat-cell { background: white; padding: 16px; text-align: center; }
+    .stat-num  { font-size: 32px; font-weight: 700; }
+    .stat-lbl  { font-size: 11px; color: var(--gray); text-transform: uppercase; letter-spacing: .5px; margin-top: 2px; }
+    .stat-cell.expired  { background: var(--red-bg); }
+    .stat-cell.expired .stat-num { color: var(--red-ft); }
+    .stat-cell.warn30   { background: var(--org-bg); }
+    .stat-cell.warn30 .stat-num { color: var(--org-ft); }
+    .stat-cell.warn90   { background: var(--yel-bg); }
+    .stat-cell.warn90 .stat-num { color: var(--yel-ft); }
+    .stat-cell.ok       { background: var(--grn-bg); }
+    .stat-cell.ok .stat-num { color: var(--grn-ft); }
+    .alert-item { padding: 12px 16px; border-bottom: 1px solid #f0f0f0; }
+    .alert-item:last-child { border-bottom: none; }
+    .alert-name { font-size: 14px; font-weight: 600; }
+    .alert-detail { font-size: 12px; color: var(--gray); margin-top: 2px; }
+    .submit-actions { padding: 0 16px; margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+    .btn-onedrive { padding: 16px; background: var(--maroon); color: white; border: none;
+                    border-radius: 12px; font-size: 16px; font-weight: 700; cursor: pointer; text-align: center; }
+    .btn-download { padding: 14px; background: var(--navy); color: white; border: none;
+                    border-radius: 12px; font-size: 15px; font-weight: 600; cursor: pointer; text-align: center; }
+    .btn-back-check { padding: 12px; background: white; color: var(--gray); border: 1px solid #ddd;
+                      border-radius: 12px; font-size: 14px; cursor: pointer; text-align: center; }
+    .auth-status { background: #f8f8f8; border: 1px solid #ddd; border-radius: 10px;
+                   padding: 12px 16px; margin: 0 16px 10px; font-size: 13px; color: var(--gray); }
+    .auth-status.signed-in { border-color: var(--grn-ft); background: var(--grn-bg); color: var(--grn-ft); }
+
+    /* ── Toast ── */
+    #toast { position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+             background: #333; color: white; padding: 10px 20px; border-radius: 20px;
+             font-size: 14px; opacity: 0; transition: opacity .3s; z-index: 999;
+             white-space: nowrap; pointer-events: none; }
+    #toast.show { opacity: 1; }
+
+    /* ── Config warning banner ── */
+    .config-warn { background: #fff3cd; border: 1px solid #ffc107; border-radius: 8px;
+                   padding: 10px 14px; margin: 12px 0; font-size: 13px; color: #856404; }
+  </style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════════════ SETUP SCREEN -->
+<div id="screen-setup" class="screen active">
+  <div class="setup-logo">
+    <h1>EMS DRUG EXPIRATION TRACKER</h1>
+    <p>Monthly Equipment Check</p>
+  </div>
+  <div class="setup-card">
+    <h2>Start New Check</h2>
+    <div id="config-warn" class="config-warn" style="display:none">
+      ⚠️ OneDrive not configured yet — you can still complete and download the check.
+      Ask IT for the Azure App Client ID to enable OneDrive upload.
+    </div>
+    <div class="field">
+      <label>Unit</label>
+      <select id="sel-unit">
+        <option value="">Select unit...</option>
+        <option value="7139">Ambulance 7139 – Primary Frontline</option>
+        <option value="7124">Ambulance 7124 – Backup</option>
+        <option value="7085">Ambulance 7085 – Backup</option>
+      </select>
+    </div>
+    <div class="field">
+      <label>Report Month</label>
+      <select id="inp-month"><!-- populated by JS --></select>
+    </div>
+    <div class="field">
+      <label>Checked By</label>
+      <input type="text" id="inp-crew1" placeholder="Your name" autocomplete="name">
+    </div>
+    <div class="field">
+      <label>Partner</label>
+      <input type="text" id="inp-crew2" placeholder="Partner's name" autocomplete="name">
+    </div>
+    <div class="field">
+      <label>Check Date</label>
+      <input type="date" id="inp-date">
+    </div>
+    <button class="btn-primary" onclick="startChecklist()">Begin Check →</button>
+    <p style="text-align:center;color:var(--gray);font-size:12px;margin-top:16px;">
+      Progress is saved automatically on this device.
+    </p>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════ CHECKLIST SCREEN -->
+<div id="screen-checklist" class="screen">
+  <div class="checklist-header">
+    <div class="checklist-header-top">
+      <h2 id="hdr-unit-name">Unit 7139</h2>
+      <div class="header-btns">
+        <button class="btn-header" onclick="showSetup()">← Setup</button>
+        <button class="btn-header" onclick="showSubmit()">Review →</button>
+      </div>
+    </div>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progress-bar" style="width:0%"></div>
+    </div>
+    <div class="progress-text" id="progress-text">0 of 0 items checked</div>
+  </div>
+  <div id="checklist-body"></div>
+  <div class="bottom-bar">
+    <button class="btn-save" onclick="saveProgress()">💾 Save</button>
+    <button class="btn-submit" onclick="showSubmit()">Review & Submit →</button>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════ SUBMIT SCREEN -->
+<div id="screen-submit" class="screen">
+  <div class="submit-header">
+    <h2>Review & Submit</h2>
+    <p id="submit-subtitle"></p>
+  </div>
+  <div class="submit-section" style="margin-top:12px">
+    <div class="submit-section-hdr">EXPIRATION SUMMARY</div>
+    <div class="stat-grid">
+      <div class="stat-cell expired"><div class="stat-num" id="cnt-expired">0</div><div class="stat-lbl">Expired</div></div>
+      <div class="stat-cell warn30"> <div class="stat-num" id="cnt-30">0</div><div class="stat-lbl">≤ 30 Days</div></div>
+      <div class="stat-cell warn90"> <div class="stat-num" id="cnt-90">0</div><div class="stat-lbl">≤ 90 Days</div></div>
+      <div class="stat-cell ok">     <div class="stat-num" id="cnt-ok">0</div><div class="stat-lbl">OK</div></div>
+    </div>
+  </div>
+  <div class="submit-section" id="alerts-section" style="display:none">
+    <div class="submit-section-hdr" style="background:var(--red-ft)">⚠ ITEMS NEEDING ATTENTION</div>
+    <div id="alerts-list"></div>
+  </div>
+  <div class="auth-status" id="auth-status">Not signed in to OneDrive</div>
+  <div class="submit-actions">
+    <button class="btn-onedrive" onclick="handleSubmitOneDrive()">☁️ Submit to OneDrive</button>
+    <button class="btn-download" onclick="downloadExcel()">⬇️ Download Excel File</button>
+    <button class="btn-back-check" onclick="showChecklist()">← Back to Checklist</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// CONFIG — UPDATE WHEN IT PROVIDES APP REGISTRATION DETAILS
+// ═══════════════════════════════════════════════════════════════
+const CONFIG = {
+  clientId:      "YOUR_CLIENT_ID_HERE",      // From IT / Azure App Registration
+  tenantId:      "YOUR_TENANT_ID_HERE",      // Your organization's tenant ID
+  oneDriveFolder: "EMS Drug Checks",         // OneDrive folder to upload to
+};
+const ONEDRIVE_CONFIGURED = CONFIG.clientId !== "YOUR_CLIENT_ID_HERE";
+
+// ═══════════════════════════════════════════════════════════════
+// DRUG LIST DATA
+// ═══════════════════════════════════════════════════════════════
+const SECTIONS = [
+  { name:"LEFT MEDICATION CABINET", loc:"Left Med Cabinet", narc:false, items:[
+    {n:"Acetaminophen Tablets",         r:1}, {n:"Acetaminophen IV",               r:1},
+    {n:"Acetaminophen Oral Suspension", r:4}, {n:"Aspirin",                        r:1},
+    {n:"Atropine 1mg/10mL",            r:2}, {n:"Epinephrine 1:10,000",           r:4},
+    {n:"Glucagon",                      r:1}, {n:"Labetalol",                      r:2},
+    {n:"Lidocaine 2%",                  r:3}, {n:"Lidocaine Premixed",             r:1},
+    {n:"Naloxone (Narcan)",             r:2}, {n:"Nitrostat (Nitroglycerine)",     r:1},
+    {n:"Sodium Bicarbonate 50mEq",      r:2}, {n:"Dextrose 10% (D10)",            r:1},
+    {n:"Calcium Chloride",              r:2},
+  ]},
+  { name:"RIGHT MEDICATION CABINET", loc:"Right Med Cabinet", narc:false, items:[
+    {n:"Adenosine",          r:4}, {n:"Atropine",            r:1}, {n:"Diphenhydramine",    r:2},
+    {n:"Amiodarone",         r:3}, {n:"Epinephrine 1:1,000", r:2}, {n:"Oral Glucose",        r:2},
+    {n:"Magnesium Sulfate",  r:3}, {n:"Promethazine",        r:2}, {n:"DuoNeb",              r:3},
+    {n:"Solu-Medrol",        r:2}, {n:"Tetracaine",          r:1}, {n:"Thiamine",            r:2},
+    {n:"Ondansetron IV",     r:3}, {n:"Ondansetron ODT",     r:3}, {n:"TXA",                 r:2},
+    {n:"Levophed",           r:2}, {n:"Ketorolac",           r:2},
+  ]},
+  { name:"TRAUMA CABINET", loc:"Trauma Cabinet", narc:false, items:[
+    {n:"Saline Irrigation",           r:2}, {n:"Sterile Water Irrigation",    r:2},
+    {n:"0.9% Normal Saline 1,000 mL", r:3}, {n:"0.9% Normal Saline 100 mL",  r:2},
+    {n:"D5W 100 mL",                  r:2},
+  ]},
+  { name:"FLUID WARMER", loc:"Fluid Warmer", narc:false, items:[
+    {n:"0.9% Normal Saline 1,000 mL", r:4},
+  ]},
+  { name:"NARCOTIC SAFE", loc:"Narcotic Safe", narc:true, items:[
+    {n:"Fentanyl",  r:3}, {n:"Ketamine", r:3}, {n:"Midazolam", r:3},
+  ]},
+  { name:"COOLER", loc:"Cooler", narc:false, items:[
+    {n:"Diltiazem", r:3}, {n:"Etomidate", r:2}, {n:"Rocuronium", r:2},
+  ]},
+  { name:"MISCELLANEOUS CABINET", loc:"Miscellaneous Cabinet", narc:false, items:[
+    {n:"Zoll Adult Defib Pads", r:1}, {n:"Zoll Pediatric Defib Pads", r:1},
+    {n:"Tincture of Benzoin",   r:1},
+  ]},
+  { name:"MONITOR", loc:"Monitor", narc:false, items:[
+    {n:"Zoll Adult Defib Pads", r:1}, {n:"Zoll Pediatric Defib Pads", r:1},
+    {n:"Tincture of Benzoin",   r:1},
+  ]},
+  { name:"SCENE BAG", loc:"Scene Bag", narc:false, items:[
+    {n:"Aspirin",r:1},{n:"Atropine 1mg/10mL",r:1},{n:"Epinephrine 1:10,000",r:2},
+    {n:"Lidocaine 2%",r:2},{n:"Naloxone (Narcan)",r:1},{n:"Nitrostat (Nitroglycerine)",r:1},
+    {n:"Sodium Bicarbonate 50mEq",r:2},{n:"Dextrose 10% (D10)",r:1},{n:"Calcium Chloride",r:1},
+    {n:"Adenosine",r:2},{n:"Diphenhydramine",r:1},{n:"Amiodarone",r:2},
+    {n:"Epinephrine 1:1,000",r:1},{n:"Oral Glucose",r:2},{n:"Magnesium Sulfate",r:1},
+    {n:"DuoNeb",r:2},{n:"Tetracaine",r:1},{n:"Thiamine",r:1},
+    {n:"Ondansetron IV",r:2},{n:"Ondansetron ODT",r:1},
+    {n:"Saline Irrigation",r:3},{n:"0.9% Normal Saline 1,000 mL",r:1},
+  ]},
+  { name:"PEDIATRIC BAG", loc:"Pediatric Bag", narc:false, items:[
+    {n:"0.9% Normal Saline 1,000 mL", r:1},
+  ]},
+];
+
+// Build flat row list used for rendering and state
+const ROWS = [];
+SECTIONS.forEach((sec, si) => {
+  sec.items.forEach((item, ii) => {
+    for (let ri = 0; ri < item.r; ri++) {
+      ROWS.push({ id:`${si}_${ii}_${ri}`, secName:sec.name, loc:sec.loc,
+                  name:item.n, ri, isFirst:ri===0, narc:sec.narc, secIdx:si });
+    }
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// APP STATE
+// ═══════════════════════════════════════════════════════════════
+let state = {
+  unit:"", month:"", crew1:"", crew2:"", checkDate:"",
+  rows: {},         // { rowId: { expDate, qty, notes, checked } }
+  additional: [],   // [{ name, loc, expDate, qty, notes }]
+};
+
+function rowState(id) {
+  if (!state.rows[id]) state.rows[id] = { expDate:"", qty:"", notes:"", checked:false };
+  return state.rows[id];
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATE UTILITIES
+// ═══════════════════════════════════════════════════════════════
+function parseExpDate(str) {
+  if (!str) return null;
+  const s = str.trim();
+  let month, year, day;
+  if (s.length === 5 && s[2] === "/") {
+    // MM/YY
+    month = parseInt(s.slice(0,2)); year = 2000 + parseInt(s.slice(3,5));
+    return new Date(year, month, 0); // last day of month
+  }
+  if (s.length === 7 && s[2] === "/") {
+    // MM/YYYY
+    month = parseInt(s.slice(0,2)); year = parseInt(s.slice(3,7));
+    return new Date(year, month, 0);
+  }
+  if (s.length === 8 && s[2] === "/" && s[5] === "/") {
+    // MM/DD/YY
+    month = parseInt(s.slice(0,2)); day = parseInt(s.slice(3,5)); year = 2000 + parseInt(s.slice(6,8));
+    return new Date(year, month-1, day);
+  }
+  if (s.length === 10 && s[2] === "/" && s[5] === "/") {
+    // MM/DD/YYYY
+    month = parseInt(s.slice(0,2)); day = parseInt(s.slice(3,5)); year = parseInt(s.slice(6,10));
+    return new Date(year, month-1, day);
+  }
+  return null;
+}
+
+function daysLeft(str) {
+  const d = parseExpDate(str);
+  if (!d || isNaN(d)) return null;
+  const today = new Date(); today.setHours(0,0,0,0);
+  return Math.ceil((d - today) / 86400000);
+}
+
+function getStatus(days) {
+  if (days === null) return null;
+  if (days < 0)  return "EXPIRED";
+  if (days <= 30) return "≤30d";
+  if (days <= 90) return "≤90d";
+  return "OK";
+}
+
+function fmtDays(days) {
+  if (days === null) return "";
+  if (days < 0) return `${Math.abs(days)}d ago`;
+  return `${days}d left`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+function showToast(msg, dur=2500) {
+  const t = document.getElementById("toast");
+  t.textContent = msg; t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), dur);
+}
+
+function showScreen(id) {
+  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
+  document.getElementById(id).classList.add("active");
+  window.scrollTo(0,0);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SETUP SCREEN
+// ═══════════════════════════════════════════════════════════════
+function populateMonths() {
+  const sel = document.getElementById("inp-month");
+  sel.innerHTML = "";
+  const now = new Date();
+  for (let i = -2; i < 18; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() + i, 1);
+    const val = d.toISOString().slice(0, 7);
+    const label = d.toLocaleDateString("en-US", { month:"long", year:"numeric" });
+    const opt = document.createElement("option");
+    opt.value = val; opt.textContent = label;
+    if (i === 0) opt.selected = true;
+    sel.appendChild(opt);
+  }
+}
+
+function initSetup() {
+  if (!ONEDRIVE_CONFIGURED) document.getElementById("config-warn").style.display = "block";
+  // Restore last session values
+  const saved = localStorage.getItem("ems_state");
+  if (saved) {
+    try {
+      const s = JSON.parse(saved);
+      if (s.unit)      document.getElementById("sel-unit").value   = s.unit;
+      if (s.crew1)     document.getElementById("inp-crew1").value  = s.crew1;
+      if (s.crew2)     document.getElementById("inp-crew2").value  = s.crew2;
+      if (s.checkDate) document.getElementById("inp-date").value   = s.checkDate;
+      if (s.month)     document.getElementById("inp-month").value  = s.month;
+    } catch(e) {}
+  }
+  // Default date to today
+  if (!document.getElementById("inp-date").value) {
+    document.getElementById("inp-date").value = new Date().toISOString().slice(0,10);
+  }
+  populateMonths();
+}
+
+function startChecklist() {
+  const unit = document.getElementById("sel-unit").value;
+  const month = document.getElementById("inp-month").value;
+  if (!unit)  { showToast("Please select a unit"); return; }
+  if (!month) { showToast("Please select a report month"); return; }
+  state.unit      = unit;
+  state.month     = month;
+  state.crew1     = document.getElementById("inp-crew1").value;
+  state.crew2     = document.getElementById("inp-crew2").value;
+  state.checkDate = document.getElementById("inp-date").value;
+  saveProgress();
+  renderChecklist();
+  showScreen("screen-checklist");
+}
+
+function showSetup() { showScreen("screen-setup"); initSetup(); }
+
+// ═══════════════════════════════════════════════════════════════
+// CHECKLIST RENDERING
+// ═══════════════════════════════════════════════════════════════
+const SEC_COLORS = ["maroon","navy","maroon","navy","narc","navy","maroon","navy","maroon","navy"];
+
+function renderChecklist() {
+  const unitNames = { "7139":"Ambulance 7139 – Primary", "7124":"Ambulance 7124 – Backup", "7085":"Ambulance 7085 – Backup" };
+  document.getElementById("hdr-unit-name").textContent = unitNames[state.unit] || state.unit;
+
+  const body = document.getElementById("checklist-body");
+  let html = "";
+  let curSec = null;
+  let secColorIdx = 0;
+
+  ROWS.forEach(row => {
+    if (row.secName !== curSec) {
+      curSec = row.secName;
+      const cls = row.narc ? "narc" : SEC_COLORS[secColorIdx++ % SEC_COLORS.length];
+      html += `<div class="sec-header ${cls}">${row.secName}</div>`;
+    }
+    const rs = rowState(row.id);
+    const days = daysLeft(rs.expDate);
+    const status = getStatus(days);
+    const statusClass = status ? `status-${status.replace("≤","le").replace("d","")}` : "status-empty";
+    const statusLabel = status || "—";
+    const rowCls = row.narc ? "item-row narc-bg" : "item-row";
+    const nameCls = row.isFirst ? "item-name" : "item-name cont";
+    const nameText = row.isFirst ? row.name : `↳ ${row.name}`;
+
+    html += `
+    <div class="${rowCls}" id="row-${row.id}">
+      <div class="item-check${rs.checked ? " checked":""}" onclick="toggleCheck('${row.id}')"></div>
+      <div class="item-info">
+        <div class="${nameCls}">${nameText}</div>
+        ${row.isFirst ? `<div class="item-loc">${row.loc}</div>` : ""}
+        <div class="item-inputs">
+          <input class="inp-date" type="text" maxlength="10" placeholder="MM/YY"
+            value="${rs.expDate}" id="date-${row.id}"
+            oninput="onDateInput('${row.id}',this.value)"
+            onfocus="this.select()">
+          <input class="inp-qty" type="number" min="0" placeholder="Qty"
+            value="${rs.qty}" id="qty-${row.id}"
+            oninput="onQtyInput('${row.id}',this.value)">
+        </div>
+      </div>
+      <div class="item-status-wrap">
+        <div class="days-left" id="days-${row.id}">${fmtDays(days)}</div>
+        <div class="status-badge ${statusClass}" id="badge-${row.id}">${statusLabel}</div>
+      </div>
+    </div>`;
+  });
+
+  // Additional items section
+  html += `<div class="sec-header navy" style="margin-top:10px">ADDITIONAL EXPIRING ITEMS</div>`;
+  body.innerHTML = html;
+
+  // Render additional items
+  renderAdditional();
+  updateProgress();
+}
+
+function renderAdditional() {
+  const body = document.getElementById("checklist-body");
+  // Remove old additional cards
+  document.querySelectorAll(".add-item-card").forEach(e => e.remove());
+  const addBtn = document.getElementById("add-item-btn");
+  if (addBtn) addBtn.remove();
+
+  state.additional.forEach((item, i) => {
+    const card = document.createElement("div");
+    card.className = "add-item-card";
+    card.innerHTML = `
+      <button class="remove-btn" onclick="removeAdditional(${i})">×</button>
+      <div class="field">
+        <label>Item Name</label>
+        <input type="text" value="${item.name||""}" placeholder="Item name"
+          oninput="state.additional[${i}].name=this.value;saveProgress()">
+      </div>
+      <div class="field">
+        <label>Location</label>
+        <input type="text" value="${item.loc||""}" placeholder="Where found"
+          oninput="state.additional[${i}].loc=this.value;saveProgress()">
+      </div>
+      <div class="item-inputs" style="margin-bottom:8px">
+        <input class="inp-date" type="text" maxlength="10" placeholder="MM/YY"
+          value="${item.expDate||""}"
+          oninput="state.additional[${i}].expDate=this.value;saveProgress()">
+        <input class="inp-qty" type="number" min="0" placeholder="Qty"
+          value="${item.qty||""}"
+          oninput="state.additional[${i}].qty=this.value;saveProgress()">
+      </div>`;
+    body.appendChild(card);
+  });
+
+  const btn = document.createElement("button");
+  btn.id = "add-item-btn"; btn.className = "add-item-btn";
+  btn.textContent = "+ Add Additional Item";
+  btn.onclick = addAdditionalItem;
+  body.appendChild(btn);
+}
+
+function addAdditionalItem() {
+  state.additional.push({ name:"", loc:"", expDate:"", qty:"", notes:"" });
+  renderAdditional();
+}
+
+function removeAdditional(i) {
+  state.additional.splice(i, 1);
+  renderAdditional();
+  saveProgress();
+}
+
+function toggleCheck(id) {
+  const rs = rowState(id);
+  rs.checked = !rs.checked;
+  const el = document.querySelector(`#row-${id} .item-check`);
+  el.classList.toggle("checked", rs.checked);
+  updateProgress();
+  saveProgress();
+}
+
+function onDateInput(id, val) {
+  rowState(id).expDate = val;
+  const days = daysLeft(val);
+  const status = getStatus(days);
+  document.getElementById(`days-${id}`).textContent = fmtDays(days);
+  const badge = document.getElementById(`badge-${id}`);
+  badge.textContent = status || "—";
+  badge.className = `status-badge ${status ? `status-${status.replace("≤","le").replace("d","")}` : "status-empty"}`;
+  saveProgress();
+}
+
+function onQtyInput(id, val) {
+  rowState(id).qty = val;
+  saveProgress();
+}
+
+function updateProgress() {
+  const checked = Object.values(state.rows).filter(r => r.checked).length;
+  const total = ROWS.length;
+  const pct = total ? Math.round(checked/total*100) : 0;
+  document.getElementById("progress-bar").style.width = pct + "%";
+  document.getElementById("progress-text").textContent = `${checked} of ${total} items checked`;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// LOCAL STORAGE
+// ═══════════════════════════════════════════════════════════════
+function saveProgress() {
+  localStorage.setItem("ems_state", JSON.stringify(state));
+}
+
+function loadProgress() {
+  const saved = localStorage.getItem("ems_state");
+  if (saved) { try { state = JSON.parse(saved); } catch(e) {} }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SUBMIT / REVIEW SCREEN
+// ═══════════════════════════════════════════════════════════════
+function showChecklist() { showScreen("screen-checklist"); }
+
+function showSubmit() {
+  // Calculate stats
+  let expired=0, w30=0, w90=0, ok=0, alerts=[];
+  ROWS.forEach(row => {
+    const rs = rowState(row.id);
+    if (!rs.expDate) return;
+    const days = daysLeft(rs.expDate);
+    const status = getStatus(days);
+    if (status === "EXPIRED") { expired++; alerts.push({name:row.name, loc:row.loc, expDate:rs.expDate, days, status}); }
+    else if (status === "≤30d") { w30++; alerts.push({name:row.name, loc:row.loc, expDate:rs.expDate, days, status}); }
+    else if (status === "≤90d") { w90++; }
+    else if (status === "OK")   { ok++; }
+  });
+
+  document.getElementById("cnt-expired").textContent = expired;
+  document.getElementById("cnt-30").textContent = w30;
+  document.getElementById("cnt-90").textContent = w90;
+  document.getElementById("cnt-ok").textContent = ok;
+
+  const d = new Date(state.checkDate || Date.now());
+  const unitNames = {"7139":"Ambulance 7139","7124":"Ambulance 7124","7085":"Ambulance 7085"};
+  document.getElementById("submit-subtitle").textContent =
+    `${unitNames[state.unit]||state.unit} · ${state.crew1||"Crew"} · ${d.toLocaleDateString()}`;
+
+  const alertsEl = document.getElementById("alerts-list");
+  if (alerts.length) {
+    document.getElementById("alerts-section").style.display = "block";
+    alertsEl.innerHTML = alerts.map(a =>
+      `<div class="alert-item">
+        <div class="alert-name">${a.name}</div>
+        <div class="alert-detail">${a.loc} · ${a.expDate} · <strong>${a.status}</strong> (${fmtDays(a.days)})</div>
+       </div>`
+    ).join("");
+  } else {
+    document.getElementById("alerts-section").style.display = "none";
+  }
+
+  updateAuthStatus();
+  showScreen("screen-submit");
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EXCEL GENERATION (SheetJS)
+// ═══════════════════════════════════════════════════════════════
+function buildWorkbook() {
+  const wb = XLSX.utils.book_new();
+
+  // Sheet 1: Check Info
+  const infoData = [
+    ["EMS Drug Expiration Check"],
+    [],
+    ["Unit",         state.unit],
+    ["Report Month", state.month],
+    ["Checked By",   state.crew1],
+    ["Partner",      state.crew2],
+    ["Check Date",   state.checkDate],
+    ["Submitted",    new Date().toLocaleString()],
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(infoData), "Check Info");
+
+  // Sheet 2: Inventory
+  const invRows = [["Location","Item Name","Expiration Date","Qty","Days Left","Status","Notes","Checked"]];
+  ROWS.forEach(row => {
+    const rs = rowState(row.id);
+    const days = daysLeft(rs.expDate);
+    const status = getStatus(days);
+    invRows.push([row.loc, row.name, rs.expDate||"", rs.qty||"",
+                  days !== null ? days : "", status||"", rs.notes||"", rs.checked ? "✓" : ""]);
+  });
+  state.additional.forEach(a => {
+    const days = daysLeft(a.expDate);
+    const status = getStatus(days);
+    invRows.push([a.loc||"", a.name||"", a.expDate||"", a.qty||"",
+                  days !== null ? days : "", status||"", "", "✓"]);
+  });
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(invRows), "Inventory");
+
+  // Sheet 3: Summary
+  let exp=0,w30=0,w90=0,ok=0,total=0;
+  ROWS.forEach(row => {
+    const rs = rowState(row.id);
+    if (!rs.expDate) return;
+    total++;
+    const s = getStatus(daysLeft(rs.expDate));
+    if (s==="EXPIRED") exp++; else if (s==="≤30d") w30++;
+    else if (s==="≤90d") w90++; else ok++;
+  });
+  const sumData = [
+    ["Summary","Count"],
+    ["Currently Expired", exp],
+    ["Expiring ≤ 30 Days", w30],
+    ["Expiring ≤ 90 Days", w90],
+    ["OK (> 90 Days)", ok],
+    ["Total Items Checked", total],
+  ];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(sumData), "Summary");
+  return wb;
+}
+
+function downloadExcel() {
+  const wb = buildWorkbook();
+  const d = state.checkDate || new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb, `${state.unit}_${d}.xlsx`);
+  showToast("Excel file downloaded!");
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MSAL / ONEDRIVE
+// ═══════════════════════════════════════════════════════════════
+let msalInstance = null;
+let currentAccount = null;
+
+function initMsal() {
+  if (!ONEDRIVE_CONFIGURED) return;
+  try {
+    msalInstance = new msal.PublicClientApplication({
+      auth: {
+        clientId: CONFIG.clientId,
+        authority: `https://login.microsoftonline.com/${CONFIG.tenantId}`,
+        redirectUri: window.location.href.split("?")[0],
+      },
+      cache: { cacheLocation:"localStorage", storeAuthStateInCookie:false }
+    });
+    const accounts = msalInstance.getAllAccounts();
+    if (accounts.length) currentAccount = accounts[0];
+  } catch(e) { console.error("MSAL init failed", e); }
+}
+
+function updateAuthStatus() {
+  const el = document.getElementById("auth-status");
+  if (!ONEDRIVE_CONFIGURED) {
+    el.textContent = "⚠ OneDrive not configured — use Download Excel instead";
+    el.className = "auth-status";
+    return;
+  }
+  if (currentAccount) {
+    el.textContent = `✓ Signed in as ${currentAccount.username}`;
+    el.className = "auth-status signed-in";
+  } else {
+    el.textContent = "Not signed in to OneDrive — tap Submit to sign in";
+    el.className = "auth-status";
+  }
+}
+
+async function getToken() {
+  if (!msalInstance) return null;
+  const req = { scopes:["Files.ReadWrite"], account:currentAccount };
+  try {
+    const res = await msalInstance.acquireTokenSilent(req);
+    return res.accessToken;
+  } catch {
+    try {
+      const res = await msalInstance.acquireTokenPopup(req);
+      currentAccount = res.account;
+      updateAuthStatus();
+      return res.accessToken;
+    } catch(e) { console.error("Token error", e); return null; }
+  }
+}
+
+async function handleSubmitOneDrive() {
+  if (!ONEDRIVE_CONFIGURED) {
+    showToast("OneDrive not configured yet — use Download Excel");
+    return;
+  }
+  showToast("Signing in…", 4000);
+  if (!currentAccount) {
+    try {
+      const res = await msalInstance.loginPopup({ scopes:["Files.ReadWrite","User.Read"] });
+      currentAccount = res.account;
+      updateAuthStatus();
+    } catch(e) { showToast("Sign-in cancelled"); return; }
+  }
+  showToast("Uploading to OneDrive…", 4000);
+  const token = await getToken();
+  if (!token) { showToast("Could not get access token"); return; }
+
+  const wb = buildWorkbook();
+  const buf = XLSX.write(wb, { type:"array", bookType:"xlsx" });
+  const d = state.checkDate || new Date().toISOString().slice(0,10);
+  const ym = state.month || d.slice(0,7);
+  const filename = `${state.unit}_${d}.xlsx`;
+  const path = `${CONFIG.oneDriveFolder}/${ym}/${filename}`;
+
+  try {
+    const res = await fetch(
+      `https://graph.microsoft.com/v1.0/me/drive/root:/${path}:/content`,
+      { method:"PUT",
+        headers:{ "Authorization":`Bearer ${token}`,
+                  "Content-Type":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" },
+        body: new Blob([buf]) }
+    );
+    if (res.ok) {
+      showToast("✓ Submitted to OneDrive!", 3000);
+      // Clear saved state after successful submit
+      localStorage.removeItem("ems_state");
+      state = { unit:state.unit, month:"", crew1:"", crew2:"", checkDate:"", rows:{}, additional:[] };
+    } else {
+      const err = await res.json();
+      showToast(`Upload failed: ${err.error?.message || res.status}`);
+    }
+  } catch(e) { showToast("Network error — try Download Excel"); }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+loadProgress();
+initMsal();
+initSetup();
+</script>
+</body>
+</html>
